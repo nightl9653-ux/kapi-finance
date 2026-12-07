@@ -119,7 +119,12 @@ export async function POST(req: Request) {
       externalOrderId: `trial:${figureId}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
     });
     if (!result.ok) {
-      const status = result.error === "already_max" ? 409 : 400;
+      const status =
+        result.error === "already_max"
+          ? 409
+          : result.error === "no_demote_candidate"
+            ? 409
+            : 400;
       return NextResponse.json({ ok: false, error: result.error }, { status, headers });
     }
     return NextResponse.json(

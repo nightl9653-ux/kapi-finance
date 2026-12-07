@@ -2,11 +2,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createCreemCheckout, isCreemCheckoutApiConfigured } from "@/lib/creem-checkout";
 import { getDressupPublicUrl, isAllowedDressupOrigin } from "@/lib/dressup-origins";
+import { pickDemoteCandidate } from "@/lib/dressup-worth-catalog";
 import {
   applyWorthBoostInMemory,
+  nextWorthScore,
   parseDressupFigureId,
   parseWorthBaseNeed,
   readDressupWorth,
+  resolveFigureWorth,
   writeDressupWorth,
   type WorthMap,
   type WorthScore,
@@ -97,7 +100,7 @@ async function recordBoost(params: {
   figureId: string;
   from: WorthScore;
   to: WorthScore;
-  demotedFigureId: string | null;
+  demotedFigureId: string;
   provider: string;
   externalOrderId: string;
 }): Promise<{ ok: true; duplicate?: boolean } | { ok: false; error: string }> {
@@ -121,7 +124,7 @@ export type GrantWorthBoostResult =
       worth: WorthMap;
       from: WorthScore;
       to: WorthScore;
-      demotedFigureId: string | null;
+      demotedFigureId: string;
       duplicate?: boolean;
     }
   | { ok: false; error: string };
@@ -146,21 +149,27 @@ export async function grantDressupWorthBoost(params: {
     .maybeSingle();
   if (recorded.data) {
     const { worth } = await readDressupWorth(params.admin);
+    const demoted =
+      typeof recorded.data.demoted_figure_id === "string"
+        ? recorded.data.demoted_figure_id
+        : "";
+    if (!demoted) return { ok: false, error: "duplicate_incomplete" };
     return {
       ok: true,
       worth,
       from: recorded.data.from_score as WorthScore,
       to: recorded.data.to_score as WorthScore,
-      demotedFigureId:
-        typeof recorded.data.demoted_figure_id === "string"
-          ? recorded.data.demoted_figure_id
-          : null,
+      demotedFigureId: demoted,
       duplicate: true,
     };
   }
 
   const { worth: current } = await readDressupWorth(params.admin);
-  const applied = applyWorthBoostInMemory(current, figureId, baseNeed);
+  const from = resolveFigureWorth(current, figureId, baseNeed);
+  const to = nextWorthScore(from);
+  if (!to) return { ok: false, error: "already_max" };
+  const demoteId = pickDemoteCandidate(current, to, figureId);
+  const applied = applyWorthBoostInMemory(current, figureId, baseNeed, demoteId);
   if (!applied.ok) return { ok: false, error: applied.error };
 
   const receipt = await recordBoost({

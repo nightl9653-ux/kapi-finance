@@ -56,15 +56,16 @@ export type WorthBoostApply =
       worth: WorthMap;
       from: WorthScore;
       to: WorthScore;
-      demotedFigureId: string | null;
+      demotedFigureId: string;
     }
-  | { ok: false; error: "already_max" | "invalid_figure" };
+  | { ok: false; error: "already_max" | "invalid_figure" | "no_demote_candidate" };
 
-/** 零和抬一档：目标档若已有占位者则互换 */
+/** 零和抬一档：A 升到上一档，目标档一人掉到 A 的旧档补位 */
 export function applyWorthBoostInMemory(
   map: WorthMap,
   figureId: string,
   baseNeed: number,
+  demoteCandidate: string | null,
 ): WorthBoostApply {
   const id = parseDressupFigureId(figureId);
   if (!id) return { ok: false, error: "invalid_figure" };
@@ -72,18 +73,15 @@ export function applyWorthBoostInMemory(
   const to = nextWorthScore(from);
   if (!to) return { ok: false, error: "already_max" };
 
-  const next: WorthMap = { ...map };
-  let demotedFigureId: string | null = null;
-  for (const [otherId, score] of Object.entries(next)) {
-    if (otherId === id) continue;
-    if (score === to) {
-      demotedFigureId = otherId;
-      next[otherId] = from;
-      break;
-    }
+  const demoted = parseDressupFigureId(demoteCandidate);
+  if (!demoted || demoted === id) {
+    return { ok: false, error: "no_demote_candidate" };
   }
+
+  const next: WorthMap = { ...map };
+  next[demoted] = from;
   next[id] = to;
-  return { ok: true, worth: next, from, to, demotedFigureId };
+  return { ok: true, worth: next, from, to, demotedFigureId: demoted };
 }
 
 export function sanitizeWorthMap(raw: unknown): WorthMap {
