@@ -14,7 +14,7 @@ function corsHeaders(req: Request): HeadersInit {
     "Access-Control-Allow-Origin": allow,
     "Access-Control-Allow-Methods": "GET, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
-    "Cache-Control": "public, max-age=30, stale-while-revalidate=60",
+    "Cache-Control": "no-store",
     Vary: "Origin",
   };
 }
