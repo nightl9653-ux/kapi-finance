@@ -10,6 +10,82 @@ export function isWorthScore(n: number): n is WorthScore {
 
 export type WorthMap = Record<string, number>;
 
+export function parseDressupFigureId(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const id = raw.trim();
+  if (!/^figure-[a-z0-9-]+$/i.test(id) || id.length > 96) return null;
+  return id;
+}
+
+export function parseWorthBaseNeed(raw: unknown): number | null {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(n) || n < 1 || n > 200) return null;
+  return Math.round(n);
+}
+
+/** 默认身价：领取门槛就近档 */
+export function defaultWorth(need: number): WorthScore {
+  if (isWorthScore(need)) return need;
+  let best: WorthScore = WORTH_LADDER[0];
+  let dist = Math.abs(need - best);
+  for (const step of WORTH_LADDER) {
+    const d = Math.abs(need - step);
+    if (d < dist) {
+      best = step;
+      dist = d;
+    }
+  }
+  return best;
+}
+
+export function resolveFigureWorth(map: WorthMap, figureId: string, baseNeed: number): WorthScore {
+  const raw = map[figureId];
+  if (typeof raw === "number" && isWorthScore(raw)) return raw;
+  return defaultWorth(baseNeed);
+}
+
+export function nextWorthScore(current: WorthScore): WorthScore | null {
+  const i = WORTH_LADDER.indexOf(current);
+  if (i < 0 || i >= WORTH_LADDER.length - 1) return null;
+  return WORTH_LADDER[i + 1]!;
+}
+
+export type WorthBoostApply =
+  | {
+      ok: true;
+      worth: WorthMap;
+      from: WorthScore;
+      to: WorthScore;
+      demotedFigureId: string | null;
+    }
+  | { ok: false; error: "already_max" | "invalid_figure" };
+
+/** 零和抬一档：目标档若已有占位者则互换 */
+export function applyWorthBoostInMemory(
+  map: WorthMap,
+  figureId: string,
+  baseNeed: number,
+): WorthBoostApply {
+  const id = parseDressupFigureId(figureId);
+  if (!id) return { ok: false, error: "invalid_figure" };
+  const from = resolveFigureWorth(map, id, baseNeed);
+  const to = nextWorthScore(from);
+  if (!to) return { ok: false, error: "already_max" };
+
+  const next: WorthMap = { ...map };
+  let demotedFigureId: string | null = null;
+  for (const [otherId, score] of Object.entries(next)) {
+    if (otherId === id) continue;
+    if (score === to) {
+      demotedFigureId = otherId;
+      next[otherId] = from;
+      break;
+    }
+  }
+  next[id] = to;
+  return { ok: true, worth: next, from, to, demotedFigureId };
+}
+
 export function sanitizeWorthMap(raw: unknown): WorthMap {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const out: WorthMap = {};
@@ -39,7 +115,7 @@ export async function readDressupWorth(admin: SupabaseClient): Promise<{
   };
 }
 
-/** 全量覆盖写入（砸钱占位时用）；首版只读可不调用 */
+/** 全量覆盖写入（砸钱占位） */
 export async function writeDressupWorth(admin: SupabaseClient, worth: WorthMap) {
   const clean = sanitizeWorthMap(worth);
   const { error } = await admin.from("dressup_worth_state").upsert({

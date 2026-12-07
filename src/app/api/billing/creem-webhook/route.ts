@@ -8,6 +8,7 @@ import {
   parseCreemGrantIntent,
   verifyCreemSignature,
 } from "@/lib/creem-webhook";
+import { grantDressupWorthBoost } from "@/lib/dressup-worth-boost";
 import { grantPlusMembership } from "@/lib/plus-membership-grant";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
@@ -84,6 +85,30 @@ export async function POST(req: Request) {
       post_id: intent.postId,
       units: intent.units,
       user_id: intent.userId,
+    });
+  }
+
+  if (intent.kind === "dressup_worth_boost") {
+    const result = await grantDressupWorthBoost({
+      admin,
+      figureId: intent.figureId,
+      baseNeed: intent.baseNeed,
+      provider,
+      externalOrderId: intent.externalOrderId,
+    });
+    if (!result.ok) {
+      const status =
+        result.error === "already_max" || result.error === "invalid_figure" ? 200 : 500;
+      return NextResponse.json({ ok: false, reason: result.error }, { status });
+    }
+    return NextResponse.json({
+      ok: true,
+      kind: "dressup_worth_boost",
+      figure_id: intent.figureId,
+      from: result.from,
+      to: result.to,
+      demoted_figure_id: result.demotedFigureId,
+      duplicate: result.duplicate === true,
     });
   }
 

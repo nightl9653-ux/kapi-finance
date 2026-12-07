@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "crypto";
 
 import { parseArtPostId, parseArtTipUnits } from "@/lib/art-board";
 import { type CreditPackId, getCreditPack } from "@/lib/credit-packs";
+import { parseDressupFigureId, parseWorthBaseNeed } from "@/lib/dressup-worth";
 import { type PlusPlanId, getPlusPlan } from "@/lib/plus-plans";
 
 export type CreemWebhookEvent = {
@@ -86,6 +87,13 @@ export type CreemGrantIntent =
   | { kind: "plus"; userId: string; planId: PlusPlanId; externalOrderId: string }
   | { kind: "pack"; userId: string; packId: CreditPackId; externalOrderId: string }
   | { kind: "art_tip"; userId: string; postId: string; units: number; externalOrderId: string }
+  | {
+      kind: "dressup_worth_boost";
+      userId: string;
+      figureId: string;
+      baseNeed: number;
+      externalOrderId: string;
+    }
   | null;
 
 function unitsFromCheckout(obj: Record<string, unknown>, meta: Record<string, string>): number {
@@ -112,6 +120,21 @@ export function parseCreemGrantIntent(payload: CreemWebhookEvent): CreemGrantInt
       : "";
   const externalOrderId = orderId || readString(obj.id) || readString(payload.eventType);
   if (!externalOrderId) return null;
+
+  const kind = (meta.kind || "").toLowerCase();
+  if (kind === "dressup_worth_boost") {
+    const figureId = parseDressupFigureId(meta.figure_id || meta.figureId);
+    const baseNeed = parseWorthBaseNeed(meta.base_need || meta.baseNeed) ?? 45;
+    if (figureId) {
+      return {
+        kind: "dressup_worth_boost",
+        userId,
+        figureId,
+        baseNeed,
+        externalOrderId,
+      };
+    }
+  }
 
   const postId = parseArtPostId(meta.post_id || meta.postId);
   const productId = readProductId(obj);
