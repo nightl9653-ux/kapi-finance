@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { isAllowedDressupOrigin } from "@/lib/dressup-origins";
-import { readDressupWorth } from "@/lib/dressup-worth";
+import { readDressupWorth, worthLadderMeta } from "@/lib/dressup-worth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 function corsHeaders(req: Request): HeadersInit {
@@ -23,13 +23,13 @@ export async function OPTIONS(req: Request) {
   return new NextResponse(null, { status: 204, headers: corsHeaders(req) });
 }
 
-/** 宅宴全服身价只读。库空时返回 {}，宅宴端用默认档合并。 */
+/** 宅宴全服身价只读。库空时返回 {}，宅宴端用一人一价种子表合并。 */
 export async function GET(req: Request) {
   const headers = corsHeaders(req);
   const admin = createSupabaseAdminClient();
   if (!admin) {
     return NextResponse.json(
-      { ok: false, error: "supabase_not_configured", worth: {} },
+      { ok: false, error: "supabase_not_configured", worth: {}, ...worthLadderMeta() },
       { status: 503, headers },
     );
   }
@@ -37,7 +37,7 @@ export async function GET(req: Request) {
   try {
     const { worth, updatedAt } = await readDressupWorth(admin);
     return NextResponse.json(
-      { ok: true, worth, updatedAt, ladder: [45, 55, 65, 75, 85, 95, 105] },
+      { ok: true, worth, updatedAt, ...worthLadderMeta() },
       { status: 200, headers },
     );
   } catch (err) {

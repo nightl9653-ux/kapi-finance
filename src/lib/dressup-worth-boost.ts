@@ -2,14 +2,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createCreemCheckout, isCreemCheckoutApiConfigured } from "@/lib/creem-checkout";
 import { getDressupPublicUrl, isAllowedDressupOrigin } from "@/lib/dressup-origins";
-import { pickDemoteCandidate } from "@/lib/dressup-worth-catalog";
 import {
   applyWorthBoostInMemory,
-  nextWorthScore,
   parseDressupFigureId,
   parseWorthBaseNeed,
   readDressupWorth,
-  resolveFigureWorth,
+  worthLadderMeta,
   writeDressupWorth,
   type WorthMap,
   type WorthScore,
@@ -40,7 +38,7 @@ export function dressupWorthBoostSummary() {
     price_usd: WORTH_BOOST_PRICE_USD,
     checkout_configured: checkout,
     free_trial: !checkout && isDressupWorthFreeTrialEnabled(),
-    ladder: [45, 55, 65, 75, 85, 95, 105],
+    ...worthLadderMeta(),
   };
 }
 
@@ -165,11 +163,7 @@ export async function grantDressupWorthBoost(params: {
   }
 
   const { worth: current } = await readDressupWorth(params.admin);
-  const from = resolveFigureWorth(current, figureId, baseNeed);
-  const to = nextWorthScore(from);
-  if (!to) return { ok: false, error: "already_max" };
-  const demoteId = pickDemoteCandidate(current, to, figureId);
-  const applied = applyWorthBoostInMemory(current, figureId, baseNeed, demoteId);
+  const applied = applyWorthBoostInMemory(current, figureId, baseNeed);
   if (!applied.ok) return { ok: false, error: applied.error };
 
   const receipt = await recordBoost({
