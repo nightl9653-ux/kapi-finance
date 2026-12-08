@@ -24,12 +24,10 @@ export function isDressupWorthCheckoutConfigured(): boolean {
   return Boolean(getDressupWorthBoostProductId()) && isCreemCheckoutApiConfigured();
 }
 
-/** 未配 Creem 商品时允许试运行免费抬档（便于验证全服写入） */
+/** 仅当显式打开时才允许免费抬档；默认关闭（真收费） */
 export function isDressupWorthFreeTrialEnabled(): boolean {
   const raw = process.env.DRESSUP_WORTH_FREE_BOOST?.trim().toLowerCase();
-  if (raw === "0" || raw === "false" || raw === "off") return false;
-  if (raw === "1" || raw === "true" || raw === "on") return true;
-  return !isDressupWorthCheckoutConfigured();
+  return raw === "1" || raw === "true" || raw === "on";
 }
 
 export function dressupWorthBoostSummary() {
