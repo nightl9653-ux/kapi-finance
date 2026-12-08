@@ -66,6 +66,21 @@ export function figureAtWorthScore(map: WorthMap, score: WorthScore, excludeId?:
   return null;
 }
 
+export const WORTH_BOOST_MAX_UNITS = 5;
+
+export function parseWorthBoostUnits(raw: unknown): number | null {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > WORTH_BOOST_MAX_UNITS) return null;
+  return n;
+}
+
+/** 距顶还剩几级，且不超过单次上限 */
+export function maxWorthBoostUnits(current: WorthScore): number {
+  if (!isWorthScore(current)) return 0;
+  const room = Math.floor((WORTH_MAX - current) / WORTH_STEP);
+  return Math.max(0, Math.min(WORTH_BOOST_MAX_UNITS, room));
+}
+
 export type WorthBoostApply =
   | {
       ok: true;
@@ -73,29 +88,63 @@ export type WorthBoostApply =
       from: WorthScore;
       to: WorthScore;
       demotedFigureId: string;
+      units: number;
+      demotedFigureIds: string[];
     }
-  | { ok: false; error: "already_max" | "invalid_figure" | "no_demote_candidate" };
+  | {
+      ok: false;
+      error: "already_max" | "invalid_figure" | "no_demote_candidate" | "invalid_units";
+    };
 
-/** 邻位互换：A 升一步，原上位 B 落到 A 的旧分 */
+/** 邻位互换：升 steps 级（每级与当时上一位互换） */
 export function applyWorthBoostInMemory(
   map: WorthMap,
   figureId: string,
   baseNeed: number,
+  units = 1,
 ): WorthBoostApply {
   const id = parseDressupFigureId(figureId);
   if (!id) return { ok: false, error: "invalid_figure" };
-  const from = resolveFigureWorth(map, id, baseNeed);
-  const to = nextWorthScore(from);
-  if (to == null) return { ok: false, error: "already_max" };
+  const steps = parseWorthBoostUnits(units);
+  if (!steps) return { ok: false, error: "invalid_units" };
 
-  const demoted = figureAtWorthScore(map, to, id);
-  if (!demoted) return { ok: false, error: "no_demote_candidate" };
+  let worth: WorthMap = { ...map };
+  const start = resolveFigureWorth(worth, id, baseNeed);
+  const allowed = maxWorthBoostUnits(start);
+  if (allowed < 1) return { ok: false, error: "already_max" };
+  const useSteps = Math.min(steps, allowed);
 
-  const next: WorthMap = { ...map };
-  // 物化双方，避免只靠种子造成「幽灵位」
-  next[demoted] = from;
-  next[id] = to;
-  return { ok: true, worth: next, from, to, demotedFigureId: demoted };
+  const demotedFigureIds: string[] = [];
+  let from = start;
+  let to = start;
+
+  for (let i = 0; i < useSteps; i++) {
+    const cur = resolveFigureWorth(worth, id, baseNeed);
+    const nextScore = nextWorthScore(cur);
+    if (nextScore == null) {
+      if (i === 0) return { ok: false, error: "already_max" };
+      break;
+    }
+    const demoted = figureAtWorthScore(worth, nextScore, id);
+    if (!demoted) {
+      if (i === 0) return { ok: false, error: "no_demote_candidate" };
+      break;
+    }
+    worth = { ...worth, [demoted]: cur, [id]: nextScore };
+    demotedFigureIds.push(demoted);
+    to = nextScore;
+  }
+
+  if (demotedFigureIds.length === 0) return { ok: false, error: "already_max" };
+  return {
+    ok: true,
+    worth,
+    from,
+    to,
+    demotedFigureId: demotedFigureIds[demotedFigureIds.length - 1]!,
+    units: demotedFigureIds.length,
+    demotedFigureIds,
+  };
 }
 
 export function sanitizeWorthMap(raw: unknown): WorthMap {

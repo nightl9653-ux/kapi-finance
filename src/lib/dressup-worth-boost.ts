@@ -3,9 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createCreemCheckout, isCreemCheckoutApiConfigured } from "@/lib/creem-checkout";
 import { getDressupPublicUrl, isAllowedDressupOrigin } from "@/lib/dressup-origins";
 import {
+  WORTH_BOOST_MAX_UNITS,
   applyWorthBoostInMemory,
   parseDressupFigureId,
   parseWorthBaseNeed,
+  parseWorthBoostUnits,
   readDressupWorth,
   worthLadderMeta,
   writeDressupWorth,
@@ -13,8 +15,10 @@ import {
   type WorthScore,
 } from "@/lib/dressup-worth";
 
-/** 抬一档标价（Creem 商品价应与此一致） */
+/** 每升 1 级标价（Creem 商品价应与此一致；多级 = units × 单价） */
 export const WORTH_BOOST_PRICE_USD = 0.99;
+
+export { WORTH_BOOST_MAX_UNITS, parseWorthBoostUnits };
 
 export function getDressupWorthBoostProductId(): string | null {
   return process.env.CREEM_PRODUCT_ID_DRESSUP_WORTH?.trim() || null;
@@ -34,6 +38,8 @@ export function dressupWorthBoostSummary() {
   const checkout = isDressupWorthCheckoutConfigured();
   return {
     price_usd: WORTH_BOOST_PRICE_USD,
+    max_units: WORTH_BOOST_MAX_UNITS,
+    min_units: 1,
     checkout_configured: checkout,
     free_trial: !checkout && isDressupWorthFreeTrialEnabled(),
     ...worthLadderMeta(),
@@ -121,20 +127,24 @@ export type GrantWorthBoostResult =
       from: WorthScore;
       to: WorthScore;
       demotedFigureId: string;
+      units: number;
+      demotedFigureIds: string[];
       duplicate?: boolean;
     }
   | { ok: false; error: string };
 
-/** 付款成功 / 试运行：抬一档并落库 */
+/** 付款成功 / 试运行：连升 units 级并落库 */
 export async function grantDressupWorthBoost(params: {
   admin: SupabaseClient;
   figureId: string;
   baseNeed: number;
+  units?: number;
   provider: string;
   externalOrderId: string;
 }): Promise<GrantWorthBoostResult> {
   const figureId = parseDressupFigureId(params.figureId);
   const baseNeed = parseWorthBaseNeed(params.baseNeed);
+  const units = parseWorthBoostUnits(params.units ?? 1) ?? 1;
   if (!figureId) return { ok: false, error: "invalid_figure" };
   if (baseNeed == null) return { ok: false, error: "invalid_base_need" };
 
@@ -156,12 +166,14 @@ export async function grantDressupWorthBoost(params: {
       from: recorded.data.from_score as WorthScore,
       to: recorded.data.to_score as WorthScore,
       demotedFigureId: demoted,
+      units,
+      demotedFigureIds: [demoted],
       duplicate: true,
     };
   }
 
   const { worth: current } = await readDressupWorth(params.admin);
-  const applied = applyWorthBoostInMemory(current, figureId, baseNeed);
+  const applied = applyWorthBoostInMemory(current, figureId, baseNeed, units);
   if (!applied.ok) return { ok: false, error: applied.error };
 
   const receipt = await recordBoost({
@@ -182,6 +194,8 @@ export async function grantDressupWorthBoost(params: {
       from: applied.from,
       to: applied.to,
       demotedFigureId: applied.demotedFigureId,
+      units: applied.units,
+      demotedFigureIds: applied.demotedFigureIds,
       duplicate: true,
     };
   }
@@ -193,23 +207,28 @@ export async function grantDressupWorthBoost(params: {
     from: applied.from,
     to: applied.to,
     demotedFigureId: applied.demotedFigureId,
+    units: applied.units,
+    demotedFigureIds: applied.demotedFigureIds,
   };
 }
 
 export async function createDressupWorthCheckout(params: {
   figureId: string;
   baseNeed: number;
+  units?: number;
   kapiOrigin: string;
   returnOrigin?: string | null;
   payerEmail?: string | null;
 }): Promise<
-  | { ok: true; checkout_url: string; figure_id: string; amount_usd: number }
+  | { ok: true; checkout_url: string; figure_id: string; units: number; amount_usd: number }
   | { ok: false; error: string }
 > {
   const figureId = parseDressupFigureId(params.figureId);
   const baseNeed = parseWorthBaseNeed(params.baseNeed);
+  const units = parseWorthBoostUnits(params.units ?? 1);
   if (!figureId) return { ok: false, error: "invalid_figure" };
   if (baseNeed == null) return { ok: false, error: "invalid_base_need" };
+  if (!units) return { ok: false, error: "invalid_units" };
 
   const productId = getDressupWorthBoostProductId();
   if (!productId || !isCreemCheckoutApiConfigured()) {
@@ -224,14 +243,15 @@ export async function createDressupWorthCheckout(params: {
 
   const session = await createCreemCheckout({
     productId,
-    units: 1,
+    units,
     successUrl,
-    requestId: `dressup-worth:${figureId}:${Date.now()}`,
+    requestId: `dressup-worth:${figureId}:${units}:${Date.now()}`,
     customerEmail: params.payerEmail?.trim() || undefined,
     metadata: {
       kind: "dressup_worth_boost",
       figure_id: figureId,
       base_need: String(baseNeed),
+      units: String(units),
     },
   });
 
@@ -240,7 +260,8 @@ export async function createDressupWorthCheckout(params: {
     ok: true,
     checkout_url: session.checkoutUrl,
     figure_id: figureId,
-    amount_usd: WORTH_BOOST_PRICE_USD,
+    units,
+    amount_usd: Number((WORTH_BOOST_PRICE_USD * units).toFixed(2)),
   };
 }
 

@@ -2,7 +2,11 @@ import { createHmac, timingSafeEqual } from "crypto";
 
 import { parseArtPostId, parseArtTipUnits } from "@/lib/art-board";
 import { type CreditPackId, getCreditPack } from "@/lib/credit-packs";
-import { parseDressupFigureId, parseWorthBaseNeed } from "@/lib/dressup-worth";
+import {
+  parseDressupFigureId,
+  parseWorthBaseNeed,
+  parseWorthBoostUnits,
+} from "@/lib/dressup-worth";
 import { type PlusPlanId, getPlusPlan } from "@/lib/plus-plans";
 
 export type CreemWebhookEvent = {
@@ -92,6 +96,7 @@ export type CreemGrantIntent =
       userId: string;
       figureId: string;
       baseNeed: number;
+      units: number;
       externalOrderId: string;
     }
   | null;
@@ -125,12 +130,17 @@ export function parseCreemGrantIntent(payload: CreemWebhookEvent): CreemGrantInt
   if (kind === "dressup_worth_boost") {
     const figureId = parseDressupFigureId(meta.figure_id || meta.figureId);
     const baseNeed = parseWorthBaseNeed(meta.base_need || meta.baseNeed) ?? 45;
+    const units =
+      parseWorthBoostUnits(meta.units) ??
+      parseWorthBoostUnits(obj.units) ??
+      1;
     if (figureId) {
       return {
         kind: "dressup_worth_boost",
         userId,
         figureId,
         baseNeed,
+        units,
         externalOrderId,
       };
     }

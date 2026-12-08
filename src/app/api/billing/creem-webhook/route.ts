@@ -93,6 +93,7 @@ export async function POST(req: Request) {
       admin,
       figureId: intent.figureId,
       baseNeed: intent.baseNeed,
+      units: intent.units,
       provider,
       externalOrderId: intent.externalOrderId,
     });
@@ -107,7 +108,9 @@ export async function POST(req: Request) {
       figure_id: intent.figureId,
       from: result.from,
       to: result.to,
+      units: result.units,
       demoted_figure_id: result.demotedFigureId,
+      demoted_figure_ids: result.demotedFigureIds,
       duplicate: result.duplicate === true,
     });
   }

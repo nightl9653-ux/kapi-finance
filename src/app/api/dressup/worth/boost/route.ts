@@ -10,6 +10,7 @@ import {
   isDressupWorthCheckoutConfigured,
   isDressupWorthFreeTrialEnabled,
   parseDressupReturnOrigin,
+  parseWorthBoostUnits,
 } from "@/lib/dressup-worth-boost";
 import { parseDressupFigureId, parseWorthBaseNeed } from "@/lib/dressup-worth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -49,6 +50,7 @@ export async function GET(req: Request) {
 type BoostBody = {
   figure_id?: string;
   base_need?: number | string;
+  units?: number | string;
   return_origin?: string;
   email?: string;
 };
@@ -69,17 +71,22 @@ export async function POST(req: Request) {
 
   const figureId = parseDressupFigureId(body.figure_id);
   const baseNeed = parseWorthBaseNeed(body.base_need);
+  const units = parseWorthBoostUnits(body.units ?? 1);
   if (!figureId) {
     return NextResponse.json({ ok: false, error: "invalid_figure" }, { status: 400, headers });
   }
   if (baseNeed == null) {
     return NextResponse.json({ ok: false, error: "invalid_base_need" }, { status: 400, headers });
   }
+  if (!units) {
+    return NextResponse.json({ ok: false, error: "invalid_units" }, { status: 400, headers });
+  }
 
   if (isDressupWorthCheckoutConfigured()) {
     const result = await createDressupWorthCheckout({
       figureId,
       baseNeed,
+      units,
       kapiOrigin: billingRequestOrigin(req),
       returnOrigin: parseDressupReturnOrigin(body.return_origin) ?? origin,
       payerEmail: body.email,
@@ -115,8 +122,9 @@ export async function POST(req: Request) {
       admin,
       figureId,
       baseNeed,
+      units,
       provider: "trial",
-      externalOrderId: `trial:${figureId}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+      externalOrderId: `trial:${figureId}:${units}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
     });
     if (!result.ok) {
       const status =
@@ -134,7 +142,9 @@ export async function POST(req: Request) {
         worth: result.worth,
         from: result.from,
         to: result.to,
+        units: result.units,
         demoted_figure_id: result.demotedFigureId,
+        demoted_figure_ids: result.demotedFigureIds,
         amount_usd: 0,
       },
       { status: 200, headers },
