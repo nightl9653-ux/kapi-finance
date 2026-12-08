@@ -5,15 +5,18 @@ import { getDressupPublicUrl, isAllowedDressupOrigin } from "@/lib/dressup-origi
 import {
   WORTH_BOOST_MAX_UNITS,
   applyWorthBoostInMemory,
+  maxWorthBoostUnits,
   parseDressupFigureId,
   parseWorthBaseNeed,
   parseWorthBoostUnits,
   readDressupWorth,
+  resolveFigureWorth,
   worthLadderMeta,
   writeDressupWorth,
   type WorthMap,
   type WorthScore,
 } from "@/lib/dressup-worth";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 /** 每升 1 级标价（Creem 商品价应与此一致；多级 = units × 单价） */
 export const WORTH_BOOST_PRICE_USD = 0.99;
@@ -225,15 +228,25 @@ export async function createDressupWorthCheckout(params: {
 > {
   const figureId = parseDressupFigureId(params.figureId);
   const baseNeed = parseWorthBaseNeed(params.baseNeed);
-  const units = parseWorthBoostUnits(params.units ?? 1);
+  const requested = parseWorthBoostUnits(params.units ?? 1);
   if (!figureId) return { ok: false, error: "invalid_figure" };
   if (baseNeed == null) return { ok: false, error: "invalid_base_need" };
-  if (!units) return { ok: false, error: "invalid_units" };
+  if (!requested) return { ok: false, error: "invalid_units" };
 
   const productId = getDressupWorthBoostProductId();
   if (!productId || !isCreemCheckoutApiConfigured()) {
     return { ok: false, error: "checkout_not_configured" };
   }
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) return { ok: false, error: "supabase_not_configured" };
+
+  // 按当前距顶剩余级数截断，避免「只剩 1 级却付 5 份」
+  const { worth } = await readDressupWorth(admin);
+  const current = resolveFigureWorth(worth, figureId, baseNeed);
+  const room = maxWorthBoostUnits(current);
+  if (room < 1) return { ok: false, error: "already_max" };
+  const units = Math.min(requested, room);
 
   const returnOrigin = parseDressupReturnOrigin(params.returnOrigin) ?? getDressupPublicUrl();
   const successUrl = new URL(
