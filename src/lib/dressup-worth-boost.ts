@@ -19,7 +19,7 @@ import {
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 /** 每升 1 级标价（Creem 商品价应与此一致；多级 = units × 单价） */
-export const WORTH_BOOST_PRICE_USD = 0.99;
+export const WORTH_BOOST_PRICE_USD = 1.99;
 
 export { WORTH_BOOST_MAX_UNITS, parseWorthBoostUnits };
 
